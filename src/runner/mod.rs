@@ -1,0 +1,218 @@
+use mongodb::bson::{doc, oid::ObjectId};
+use mongodb::{Client, Collection, Database};
+use std::sync::Arc;
+use tokio::time::{Duration, sleep};
+use tracing::info;
+
+use crate::config::{TestConfig, TestResult};
+
+#[derive(Debug)]
+pub struct APITester {
+    client: Client,
+    database: Database,
+    collection: Collection<TestConfig>,
+    // metrics: Arc<Mutex<Metrics>>,
+    //
+}
+
+impl APITester {
+    pub async fn new(
+        mongodb_uri: &str,
+        database_name: &str,
+        collection_name: &str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let client = Client::with_uri_str(mongodb_uri).await?;
+        let database = client.database(database_name);
+        let collection = database.collection(collection_name);
+
+        Ok(APITester {
+            client,
+            database,
+            collection,
+            // metrics: Arc::new(Mutex::new(Metrics::default())),
+        })
+    }
+
+    pub async fn save_config(
+        &self,
+        config: &TestConfig,
+    ) -> Result<ObjectId, Box<dyn std::error::Error>> {
+        let result = self.collection.insert_one(config, None).await?;
+        Ok(result.inserted_id.as_object_id().unwrap())
+    }
+
+    pub async fn load_config(
+        &self,
+        id: ObjectId,
+    ) -> Result<TestConfig, Box<dyn std::error::Error>> {
+        let filter = doc! {"_id": id};
+        let config = self.collection.find_one(filter, None).await?;
+
+        match config {
+            Some(c) => Ok(c),
+            None => Err("Configuration not found".into()),
+        }
+    }
+
+    pub async fn run_test(
+        &self,
+        config: &TestConfig,
+    ) -> Result<TestResult, Box<dyn std::error::Error>> {
+        info!(
+            "Starting test with {} concurrent requests for {} seconds",
+            config.concurrent_requests, config.duration_seconds
+        );
+
+        let start_time = chrono::Utc::now().to_rfc3339();
+        let start = tokio::time::Instant::now();
+
+        // Create a semaphore to limit concurrent requests
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(
+            config.concurrent_requests as usize,
+        ));
+
+        // Spawn tasks for concurrent requests
+        let mut handles = Vec::new();
+
+        for _ in 0..config.concurrent_requests {
+            let client = reqwest::Client::new();
+            let config = config.clone();
+            let semaphore = semaphore.clone();
+            // let metrics = self.metrics.clone();
+
+            let handle = tokio::spawn(async move {
+                let _permit = semaphore.acquire().await.unwrap();
+
+                let mut total_time = 0.0;
+                let mut success_count = 0;
+                let mut fail_count = 0;
+                let mut request_durations = Vec::new();
+
+                loop {
+                    let now = tokio::time::Instant::now();
+
+                    let mut request_builder = client.request(
+                        reqwest::Method::from_bytes(config.method.as_bytes())
+                            .unwrap_or(reqwest::Method::GET),
+                        &config.endpoint,
+                    );
+
+                    if let Some(headers) = &config.headers {
+                        for (key, value) in headers {
+                            request_builder = request_builder.header(key, value);
+                        }
+                    }
+
+                    if let Some(body) = &config.body {
+                        request_builder = request_builder.body(body.clone());
+                    }
+
+                    let response = request_builder.send().await;
+
+                    let elapsed = now.elapsed().as_secs_f64();
+                    request_durations.push(elapsed);
+
+                    match response {
+                        Ok(_) => success_count += 1,
+                        Err(_) => fail_count += 1,
+                    }
+
+                    total_time += elapsed;
+
+                    // Check if we've exceeded the test duration
+                    if now.duration_since(start)
+                        >= Duration::from_secs(config.duration_seconds as u64)
+                    {
+                        break;
+                    }
+
+                    // Rate limiting
+                    if let Some(rps) = config.rate_limit {
+                        let interval = Duration::from_secs(1) / rps;
+                        sleep(interval).await;
+                    }
+                }
+
+                // Update metrics
+                // {
+                //     let mut metrics = metrics.lock().await;
+                //     metrics.total_requests += success_count as u64 + fail_count as u64;
+                //     metrics.successful_requests += success_count as u64;
+                //     metrics.failed_requests += fail_count as u64;
+                //     metrics.request_durations.extend(request_durations);
+                // }
+
+                (success_count, fail_count, request_durations)
+            });
+
+            handles.push(handle);
+        }
+
+        // Wait for all tasks to complete
+        let mut total_requests = 0;
+        let mut successful_requests = 0;
+        let mut failed_requests = 0;
+        let mut durations = Vec::new();
+
+        for handle in handles {
+            let result = handle.await.unwrap();
+            successful_requests += result.0;
+            failed_requests += result.1;
+            durations.extend(result.2);
+            total_requests += result.0 + result.1;
+        }
+
+        let end_time = chrono::Utc::now().to_rfc3339();
+
+        let avg_duration = durations.iter().sum::<f64>() / durations.len() as f64;
+        let min_duration = durations.iter().fold(f64::MAX, |a, &b| a.min(b));
+        let max_duration = durations.iter().fold(f64::MIN, |a, &b| a.max(b));
+        let success_rate = successful_requests as f64 / total_requests as f64;
+        let throughput = total_requests as f64 / config.duration_seconds as f64;
+
+        let result = TestResult {
+            test_config: config.clone(),
+            total_requests,
+            successful_requests,
+            failed_requests,
+            avg_duration,
+            min_duration,
+            max_duration,
+            success_rate,
+            throughput,
+            start_time,
+            end_time,
+        };
+
+        info!("Test completed successfully");
+        Ok(result)
+    }
+
+    // pub async fn get_metrics(&self) -> Metrics {
+    //     self.metrics.lock().await.clone()
+    // }
+
+    // pub async fn print_metrics(&self) {
+    //     // let metrics = self.metrics.lock().await;
+    //     println!("Total Requests: {}", metrics.total_requests);
+    //     println!("Successful Requests: {}", metrics.successful_requests);
+    //     println!("Failed Requests: {}", metrics.failed_requests);
+    //     println!("Active Requests: {}", metrics.active_requests);
+
+    //     if !metrics.request_durations.is_empty() {
+    //         let avg = metrics.request_durations.iter().sum::<f64>()
+    //             / metrics.request_durations.len() as f64;
+    //         let min = metrics
+    //             .request_durations
+    //             .iter()
+    //             .fold(f64::MAX, |a, &b| a.min(b));
+    //         let max = metrics
+    //             .request_durations
+    //             .iter()
+    //             .fold(f64::MIN, |a, &b| a.max(b));
+    //         println!("Avg Duration: {:.4}s", avg);
+    //         println!("Min Duration: {:.4}s", min);
+    //         println!("Max Duration: {:.4}s", max);
+    //     }
+    // }
+}
