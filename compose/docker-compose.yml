@@ -1,4 +1,4 @@
-name: pushthelimits
+name: pushing_limits
 services:
   mongodb:
     image: mongo:8.2.1
@@ -8,12 +8,11 @@ services:
       - "27017:27017"
     volumes:
       - mongodb_data:/data/db
-
       - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
       MONGO_INITDB_ROOT_PASSWORD: password
-      MONGO_INITDB_DATABASE: myapp
+      MONGO_INITDB_DATABASE: metering_db
     networks:
       - mongo-network
 

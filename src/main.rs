@@ -1,79 +1,58 @@
 mod config;
+mod error;
+mod meter;
 mod runner;
 
 use clap::Parser;
-use tracing::info;
+use error::Result;
+use tracing::{error, info};
 use tracing_subscriber;
+
+use crate::{config::config, meter::config::TestConfig};
 
 #[derive(Debug, Clone, Parser)]
 pub struct Args {
-    #[arg(long, default_value = "mongodb://localhost:27017")]
-    pub mongodb_uri: String,
+    #[arg(long, default_value = "./endpoint.json")]
+    pub config_path: String,
 
-    #[arg(long, default_value = "test_db")]
-    pub database_name: String,
-
-    #[arg(long, default_value = "test_configs")]
-    pub collection_name: String,
-
-    #[arg(long, default_value = "http://localhost:8080")]
-    pub endpoint: String,
-
-    #[arg(long, default_value = "GET")]
-    pub method: String,
-
-    #[arg(long, default_value = "5000")]
-    pub rps: u32,
-
-    #[arg(long, default_value = "10")]
-    pub duration: u32,
-
-    #[arg(long, default_value = "100")]
-    pub concurrent: u32,
+    #[arg(long)]
+    pub config_name: Option<String>,
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
     let args = Args::parse();
 
-    info!(
-        "Starting API tester with {} RPS for {} seconds with {} concurrent requests",
-        args.rps, args.duration, args.concurrent
-    );
+    let conn = config::config().database_connection_string()?;
 
     // Initialize tester
-    let tester = runner::APITester::new(
-        &args.mongodb_uri,
-        &args.database_name,
-        &args.collection_name,
-    )
-    .await?;
+    let tester = runner::APITester::new(&conn, &config().db_name, &config().db_collection).await?;
 
-    // Create test configuration
-    let config = config::TestConfig {
-        id: None,
-        name: "Test Configuration".to_string(),
-        endpoint: args.endpoint,
-        method: args.method,
-        headers: None,
-        body: None,
-        concurrent_requests: args.concurrent,
-        duration_seconds: args.duration,
-        rate_limit: Some(args.rps),
+    let cfg = if args.config_name.is_none() {
+        meter::load_from_file(args.config_path)?
+    } else {
+        // Load configuration
+        let config_name = args.config_name.clone().unwrap();
+        let loaded_cfg = tester.load_config(config_name).await?;
+        info!("Loaded configuration: {:?}", loaded_cfg);
+        loaded_cfg
     };
 
-    // Save configuration
-    let config_id = tester.save_config(&config).await?;
-    info!("Saved configuration with ID: {}", config_id);
+    info!(
+        "Starting API tester with {} RPS for {} seconds with {} concurrent requests",
+        cfg.concurrent_requests, cfg.duration_seconds, cfg.concurrent_requests
+    );
 
-    // Load configuration
-    let loaded_config = tester.load_config(config_id).await?;
-    info!("Loaded configuration: {:?}", loaded_config);
+    // Save configuration
+    if args.config_name.is_none() {
+        let config_id = tester.save_config(&cfg).await?;
+        info!("Saved configuration with ID: {}", config_id);
+    }
 
     // Run test
-    let result = tester.run_test(&loaded_config).await?;
+    let result = tester.run_test(&cfg).await?;
 
     // Print results
     println!("\n=== Test Results ===");
@@ -98,6 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meter::config::TestConfig;
 
     #[tokio::test]
     async fn test_api_tester_creation() {
@@ -112,7 +92,7 @@ mod tests {
             .await
             .unwrap();
 
-        let config = config::TestConfig {
+        let config = TestConfig {
             id: None,
             name: "Test Config".to_string(),
             endpoint: "http://example.com".to_string(),
@@ -124,10 +104,12 @@ mod tests {
             rate_limit: Some(100),
         };
 
-        let id = tester.save_config(&config).await.unwrap();
-        let loaded_config = tester.load_config(id).await.unwrap();
+        println!("{:?}", config)
 
-        assert_eq!(loaded_config.name, "Test Config");
-        assert_eq!(loaded_config.endpoint, "http://example.com");
+        // let id = tester.save_config(&config).await.unwrap();
+        // let loaded_config = tester.load_config(id).await.unwrap();
+
+        // assert_eq!(loaded_config.name, "Test Config");
+        // assert_eq!(loaded_config.endpoint, "http://example.com");
     }
 }

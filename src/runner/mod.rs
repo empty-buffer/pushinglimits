@@ -1,10 +1,16 @@
+pub mod error;
+// mod
+use error::Result;
+
+// external
 use mongodb::bson::{doc, oid::ObjectId};
 use mongodb::{Client, Collection, Database};
 use std::sync::Arc;
 use tokio::time::{Duration, sleep};
-use tracing::info;
+use tracing::{error, info};
 
-use crate::config::{TestConfig, TestResult};
+use crate::meter::config::{TestConfig, TestResult};
+use crate::runner::error::Error;
 
 #[derive(Debug)]
 pub struct APITester {
@@ -20,8 +26,12 @@ impl APITester {
         mongodb_uri: &str,
         database_name: &str,
         collection_name: &str,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        let client = Client::with_uri_str(mongodb_uri).await?;
+    ) -> Result<Self> {
+        let client = match Client::with_uri_str(mongodb_uri).await {
+            Ok(client) => client,
+            Err(err) => return Err(Error::Database(err.to_string())),
+        };
+
         let database = client.database(database_name);
         let collection = database.collection(collection_name);
 
@@ -33,31 +43,25 @@ impl APITester {
         })
     }
 
-    pub async fn save_config(
-        &self,
-        config: &TestConfig,
-    ) -> Result<ObjectId, Box<dyn std::error::Error>> {
+    pub async fn save_config(&self, config: &TestConfig) -> Result<ObjectId> {
         let result = self.collection.insert_one(config, None).await?;
         Ok(result.inserted_id.as_object_id().unwrap())
     }
 
-    pub async fn load_config(
-        &self,
-        id: ObjectId,
-    ) -> Result<TestConfig, Box<dyn std::error::Error>> {
-        let filter = doc! {"_id": id};
+    pub async fn load_config(&self, name: String) -> Result<TestConfig> {
+        let filter = doc! {"name": &name};
         let config = self.collection.find_one(filter, None).await?;
 
         match config {
             Some(c) => Ok(c),
-            None => Err("Configuration not found".into()),
+            None => {
+                error!("Config with name: {} not found", name);
+                Err(Error::ConfigNotFound)
+            }
         }
     }
 
-    pub async fn run_test(
-        &self,
-        config: &TestConfig,
-    ) -> Result<TestResult, Box<dyn std::error::Error>> {
+    pub async fn run_test(&self, config: &TestConfig) -> Result<TestResult> {
         info!(
             "Starting test with {} concurrent requests for {} seconds",
             config.concurrent_requests, config.duration_seconds
@@ -114,7 +118,10 @@ impl APITester {
 
                     match response {
                         Ok(_) => success_count += 1,
-                        Err(_) => fail_count += 1,
+                        Err(err) => {
+                            error!("{}", err);
+                            fail_count += 1
+                        }
                     }
 
                     total_time += elapsed;

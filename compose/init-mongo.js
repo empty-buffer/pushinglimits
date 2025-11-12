@@ -1,14 +1,14 @@
 // Create a user for the application
-db = db.getSiblingDB("myapp");
+db = db.getSiblingDB("metering_db");
 
 // Create a user with read and write permissions
 db.createUser({
-  user: "appuser",
-  pwd: "apppassword",
+  user: "operator",
+  pwd: "dev_only_pass",
   roles: [
     {
       role: "readWrite",
-      db: "myapp",
+      db: "metering_db",
     },
   ],
 });
