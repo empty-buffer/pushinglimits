@@ -7,6 +7,7 @@ use core::time;
 use mongodb::bson::{doc, oid::ObjectId};
 use mongodb::options::ClientOptions;
 use mongodb::{Client, Collection, Database};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::time::{Duration, sleep};
 use tracing::{error, info};
@@ -99,6 +100,7 @@ impl APITester {
                 let mut success_count = 0;
                 let mut fail_count = 0;
                 let mut request_durations = Vec::new();
+                let mut response_codes = BTreeMap::new();
 
                 loop {
                     let now = tokio::time::Instant::now();
@@ -125,10 +127,15 @@ impl APITester {
                     request_durations.push(elapsed);
 
                     match response {
-                        Ok(_) => success_count += 1,
+                        Ok(resp) => {
+                            let status = resp.status().as_u16();
+                            *response_codes.entry(status).or_insert(0) += 1;
+                            success_count += 1;
+                        }
                         Err(err) => {
+                            *response_codes.entry(0).or_insert(0) += 1;
                             error!("{}", err);
-                            fail_count += 1
+                            fail_count += 1;
                         }
                     }
 
@@ -157,7 +164,7 @@ impl APITester {
                 //     metrics.request_durations.extend(request_durations);
                 // }
 
-                (success_count, fail_count, request_durations)
+                (success_count, fail_count, request_durations, response_codes)
             });
 
             handles.push(handle);
@@ -168,6 +175,7 @@ impl APITester {
         let mut successful_requests = 0;
         let mut failed_requests = 0;
         let mut durations = Vec::new();
+        let mut response_codes = BTreeMap::new();
 
         for handle in handles {
             let result = handle.await.unwrap();
@@ -175,6 +183,10 @@ impl APITester {
             failed_requests += result.1;
             durations.extend(result.2);
             total_requests += result.0 + result.1;
+
+            for (code, count) in result.3 {
+                *response_codes.entry(code).or_insert(0) += count;
+            }
         }
 
         let end_time = chrono::Utc::now().to_rfc3339();
@@ -195,6 +207,7 @@ impl APITester {
             max_duration,
             success_rate,
             throughput,
+            response_codes,
             start_time,
             end_time,
         };

@@ -1,5 +1,5 @@
 {
-  "name": "Issues API - POST /v3/issues",
+  "name": "Issues API 400 - POST /v3/issues",
   "endpoint": "http://localhost:8015/v3/issues",
   "method": "POST",
   "headers": {
@@ -7,8 +7,8 @@
     "X-Security-Key": "5641619f4aaccb4caa10e2b98bdf67967abc4da971492d0a3fcf44071b705436",
     "X-User-Id": "13c82c2d-40ea-4c7e-9767-84ddc190b2da"
   },
-  "body": "{\"filter\":[{\"key\":\"id\",\"operator\":\"$like\",\"value\":\"TRACKER-25\"}],\"page\":1,\"limit\":100,\"responseMode\":\"flat\",\"sortBy\":\"state.label\",\"orderBy\":\"desc\"}",
+  "body": "{\"filter\":[\"key\":\"id\",\"operator\":\"$like\",\"value\":\"TRACKER-25\"}],\"page\":1,\"limit\":100,\"responseMode\":\"flat\",\"sortBy\":\"state.label\",\"orderBy\":\"desc\"}",
   "concurrent_requests": 5,
-  "duration_seconds": 10,
+  "duration_seconds": 2,
   "request_per_second": 20
 }

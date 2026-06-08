@@ -1,6 +1,6 @@
 use mongodb::bson::{doc, oid::ObjectId};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LoadConfig {
@@ -32,6 +32,8 @@ pub struct TestResult {
     pub max_duration: f64,
     pub success_rate: f64,
     pub throughput: f64,
+    #[serde(default)]
+    pub response_codes: BTreeMap<u16, u32>,
     pub start_time: String,
     pub end_time: String,
 }
