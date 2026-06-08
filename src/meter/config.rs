@@ -18,7 +18,7 @@ pub struct TestConfig {
     pub body: Option<String>,
     pub concurrent_requests: u32,
     pub duration_seconds: u32,
-    pub rate_limit: Option<u32>,
+    pub request_per_second: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,4 +34,16 @@ pub struct TestResult {
     pub throughput: f64,
     pub start_time: String,
     pub end_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreRequestEnv {
+    pub endpoint: String,
+    pub method: String,
+    pub headers: Option<HashMap<String, String>>,
+    pub location: String, // "response", "cookie", or "header"
+    pub path: String, // JSON path like "data.at" for response, cookie name for cookies, header name for headers
+    pub set_env: String, // environment variable name
+    #[serde(default)]
+    pub cookie_attribute: Option<String>, // Optional: specify which part of cookie to extract (defaults to value)
 }

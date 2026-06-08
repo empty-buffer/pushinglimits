@@ -3,7 +3,9 @@ pub mod error;
 use error::Result;
 
 // external
+use core::time;
 use mongodb::bson::{doc, oid::ObjectId};
+use mongodb::options::ClientOptions;
 use mongodb::{Client, Collection, Database};
 use std::sync::Arc;
 use tokio::time::{Duration, sleep};
@@ -27,6 +29,12 @@ impl APITester {
         database_name: &str,
         collection_name: &str,
     ) -> Result<Self> {
+        // let opts = ClientOptions::builder()
+        //     .connect_timeout(time::Duration::new(5, 0))
+        //     .hosts(hosts);
+
+        // let client = Client::with_options(opts.build());
+
         let client = match Client::with_uri_str(mongodb_uri).await {
             Ok(client) => client,
             Err(err) => return Err(Error::Database(err.to_string())),
@@ -134,7 +142,7 @@ impl APITester {
                     }
 
                     // Rate limiting
-                    if let Some(rps) = config.rate_limit {
+                    if let Some(rps) = config.request_per_second {
                         let interval = Duration::from_secs(1) / rps;
                         sleep(interval).await;
                     }

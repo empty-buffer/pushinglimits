@@ -1,11 +1,27 @@
 {
-  "name": "TQL-2",
-  "endpoint": "http://localhost:8088/v1/parse?namespace=bst&project=pr007&tql=project = 'pr007' AND (id = 'TODO' OR id != 'DONE')",
+  "name": "Test on fields",
+  "endpoint": "http://localhost:8085/v1/field/019aeee6-30ee-7ead-928d-8247c916f51b",
   "method": "GET",
   "headers": {
     "Content-Type": "application/json"
   },
   "concurrent_requests": 10,
   "duration_seconds": 10,
-  "rate_limit": 100
+  "request_per_second": 100,
+  "pre_request": {
+    "execute": "once",
+    "env": [
+      {
+        "endpoint": "http://localhost:8888/api/auth/login?grant_type=password&username=user1&password=password123&client_id=wbtracker&client_secret=wbtracker-client-secret-2024",
+        "method": "GET",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "location": "response",
+        "path": "data.at",
+        "set_env": "access_token"
+      }
+    ]
+  },
+  "post_request": ""
 }
