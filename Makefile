@@ -10,13 +10,19 @@ help: ## Display this help screen
 
 config_dir ?= ./configs
 
+import_dir ?= $(config_dir)/import
+
+.PHONY: curl2config
+curl2config: ## Import curls from configs/import/ into configs/
+	cargo run --bin curl2config -- --import-dir $(import_dir) --config-dir $(config_dir)
+
 .PHONY: run
 run: ## Interactive config menu (usage: make run config_dir=./configs)
-	cargo run -- --config-dir $(config_dir)
+	cargo run --bin pushtolimits -- --config-dir $(config_dir)
 
 .PHONY: run_all
 run_all: ## Run all configs without menu (usage: make run_all config_dir=./configs)
-	cargo run -- --all --config-dir $(config_dir)
+	cargo run --bin pushtolimits -- --all --config-dir $(config_dir)
 
 .PHONY: compose_up
 compose_up:

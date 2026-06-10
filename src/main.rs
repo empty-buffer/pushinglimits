@@ -36,6 +36,10 @@ fn format_request_per_second(cfg: &TestConfig) -> String {
         .unwrap_or_else(|| "unlimited".to_string())
 }
 
+fn format_duration_ms(seconds: f64) -> String {
+    format!("{}ms", (seconds * 1000.0).round() as u64)
+}
+
 fn print_test_results(result: &TestResult) {
     let cfg = &result.test_config;
     let rps = format_request_per_second(cfg);
@@ -66,9 +70,9 @@ fn print_test_results(result: &TestResult) {
     }
     println!("Success Rate: {:.2}%", result.success_rate * 100.0);
     println!("Throughput: {:.2} req/s", result.throughput);
-    println!("Average Duration: {:.4}s", result.avg_duration);
-    println!("Min Duration: {:.4}s", result.min_duration);
-    println!("Max Duration: {:.4}s", result.max_duration);
+    println!("Average Duration: {}", format_duration_ms(result.avg_duration));
+    println!("Min Duration: {}", format_duration_ms(result.min_duration));
+    println!("Max Duration: {}", format_duration_ms(result.max_duration));
     println!("Start Time: {}", result.start_time);
     println!("End Time: {}", result.end_time);
 }
@@ -205,7 +209,10 @@ async fn main() -> Result<()> {
     let configs = if args.all {
         available
     } else if menu::is_interactive() {
-        menu::select_configs(&available)?
+        match menu::select_configs(&available)? {
+            menu::MenuSelection::All => available,
+            menu::MenuSelection::Selected(picks) => picks,
+        }
     } else {
         return Err(Error::Generic(
             "Non-interactive mode: pass --all to run every config".to_string(),
