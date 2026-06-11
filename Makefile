@@ -20,6 +20,10 @@ curl2config: ## Import curls from configs/import/ into configs/
 run: ## Interactive config menu (usage: make run config_dir=./configs)
 	cargo run --bin pushtolimits -- --config-dir $(config_dir)
 
+.PHONY: run_edit
+run_edit: ## Interactive config menu (usage: make run_edit config_dir=./configs)
+	cargo run --bin pushtolimits -- --edit
+
 .PHONY: run_all
 run_all: ## Run all configs without menu (usage: make run_all config_dir=./configs)
 	cargo run --bin pushtolimits -- --all --config-dir $(config_dir)

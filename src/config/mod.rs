@@ -10,7 +10,8 @@ pub struct Config {
     pub db_user: String,
     pub db_password: String,
     pub db_name: String,
-    pub db_collection: String,
+    pub db_collection_configs: String,
+    pub db_collection_results: String,
 }
 
 pub fn config() -> &'static Config {
@@ -29,7 +30,8 @@ impl Config {
             db_user: get_env("MONGO_DB_USER")?,
             db_password: get_env("MONGO_DB_PASS")?,
             db_name: get_env("MONGO_DB_NAME")?,
-            db_collection: get_env("MONGO_DB_COLLECTION")?,
+            db_collection_configs: get_env("MONGO_DB_COLLECTION_CONFIGS")?,
+            db_collection_results: get_env("MONGO_DB_COLLECTION_RESULTS")?,
             // pwd_key: get_env_b64_as_u8s("SERVICE_PWD_KEY")?,
             // token_key: get_env_b64_as_u8s("SERVICE_PWD_KEY")?,
             // token_duration_sec: get_env_parse("SERVICE_TOKEN_DURATION_SEC")?,

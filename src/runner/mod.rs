@@ -4,31 +4,32 @@ use error::Result;
 
 // external
 use core::time;
+use futures::stream::TryStreamExt;
 use mongodb::bson::{doc, oid::ObjectId};
-use mongodb::options::ClientOptions;
+use mongodb::options::{ClientOptions, ReplaceOptions};
 use mongodb::{Client, Collection, Database};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::time::{Duration, sleep};
 use tracing::{error, info};
 
-use crate::meter::config::{TestConfig, TestResult};
+use crate::meter::config::{ConfigSource, SavedTestResult, TestConfig, TestResult};
 use crate::runner::error::Error;
 
 #[derive(Debug)]
 pub struct APITester {
     client: Client,
     database: Database,
-    collection: Collection<TestConfig>,
-    // metrics: Arc<Mutex<Metrics>>,
-    //
+    configs_collection: Collection<TestConfig>,
+    results_collection: Collection<SavedTestResult>,
 }
 
 impl APITester {
     pub async fn new(
         mongodb_uri: &str,
         database_name: &str,
-        collection_name: &str,
+        configs_collection_name: &str,
+        results_collection_name: &str,
     ) -> Result<Self> {
         // let opts = ClientOptions::builder()
         //     .connect_timeout(time::Duration::new(5, 0))
@@ -42,24 +43,63 @@ impl APITester {
         };
 
         let database = client.database(database_name);
-        let collection = database.collection(collection_name);
+        let configs_collection = database.collection(configs_collection_name);
+        let results_collection = database.collection(results_collection_name);
 
         Ok(APITester {
             client,
             database,
-            collection,
-            // metrics: Arc::new(Mutex::new(Metrics::default())),
+            configs_collection,
+            results_collection,
         })
     }
 
-    pub async fn save_config(&self, config: &TestConfig) -> Result<ObjectId> {
-        let result = self.collection.insert_one(config, None).await?;
-        Ok(result.inserted_id.as_object_id().unwrap())
+    pub async fn save_config(&self, config: &TestConfig, preserve_version: bool) -> Result<ObjectId> {
+        let filter = doc! {"name": &config.name};
+        let mut to_save = config.clone();
+        to_save.id = None;
+
+        if preserve_version {
+            if let Some(existing) = self.configs_collection.find_one(filter.clone(), None).await? {
+                to_save.version = existing.version;
+            }
+        }
+
+        let opts = ReplaceOptions::builder().upsert(true).build();
+        let result = self
+            .configs_collection
+            .replace_one(filter, &to_save, opts)
+            .await?;
+
+        match result.upserted_id {
+            Some(id) => Ok(id.as_object_id().unwrap()),
+            None => self
+                .load_config(config.name.clone())
+                .await
+                .map(|c| c.id.unwrap()),
+        }
+    }
+
+    pub async fn list_configs(&self) -> Result<Vec<TestConfig>> {
+        let mut configs: Vec<TestConfig> = self
+            .configs_collection
+            .find(None, None)
+            .await?
+            .try_collect()
+            .await?;
+        configs.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(configs)
+    }
+
+    pub async fn save_result(&self, result: &TestResult) -> Result<ObjectId> {
+        let saved = SavedTestResult::from_test_result(result);
+        let insert = self.results_collection.insert_one(&saved, None).await?;
+        Ok(insert.inserted_id.as_object_id().unwrap())
     }
 
     pub async fn load_config(&self, name: String) -> Result<TestConfig> {
         let filter = doc! {"name": &name};
-        let config = self.collection.find_one(filter, None).await?;
+        let config = self.configs_collection.find_one(filter, None).await?;
 
         match config {
             Some(c) => Ok(c),
@@ -70,7 +110,7 @@ impl APITester {
         }
     }
 
-    pub async fn run_test(&self, config: &TestConfig) -> Result<TestResult> {
+    pub async fn run_test(&self, config: &TestConfig, source: ConfigSource) -> Result<TestResult> {
         info!(
             "Starting test with {} concurrent requests for {} seconds",
             config.concurrent_requests, config.duration_seconds
@@ -198,6 +238,7 @@ impl APITester {
         let throughput = total_requests as f64 / config.duration_seconds as f64;
 
         let result = TestResult {
+            config_source: source,
             test_config: config.clone(),
             total_requests,
             successful_requests,

@@ -1,7 +1,7 @@
 pub mod config;
 pub mod error;
 
-use config::{LoadConfig, TestConfig};
+use config::{LoadConfig, TestConfig, FILE_CONFIG_VERSION};
 use error::Result;
 use std::fs;
 use std::path::Path;
@@ -10,7 +10,8 @@ use tracing::info;
 pub fn load_from_file(path: impl AsRef<Path>) -> Result<TestConfig> {
     let path = path.as_ref();
     let file_contents = fs::read_to_string(path)?;
-    let data: TestConfig = serde_json::from_str(&file_contents)?;
+    let mut data: TestConfig = serde_json::from_str(&file_contents)?;
+    data.version = FILE_CONFIG_VERSION.to_string();
     info!("Loaded config '{}' from {}", data.name, path.display());
     Ok(data)
 }
